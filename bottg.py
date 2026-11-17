@@ -349,6 +349,35 @@ def book_short_label(name: str) -> str:
     return f"{short} {grade}" if grade else short
 
 
+def lesson_title(book_name: Optional[str], para_num: Optional[int]) -> str:
+    """Заголовок урока для документа: предмет, класс, тема и номер параграфа.
+
+    «Физика 9 класс. Графическое представление равномерного движения (§ 7)»
+    """
+    head = ""
+    if book_name:
+        subj, grade = parse_book_name(book_name)
+        subject = SUBJECT_LABELS.get(subj, subj)
+        head = f"{subject} {grade} класс" if grade else subject
+    topic = ""
+    if book_name and para_num is not None:
+        info = paragraph_info(book_name, para_num)
+        if info:
+            topic = str(info.get("title") or "").strip()
+    if not topic:
+        return head or "План-конспект урока"
+    num = f" (§ {para_num})" if para_num is not None else ""
+    return f"{head}. {topic}{num}" if head else f"{topic}{num}"
+
+
+def safe_filename(title: str) -> str:
+    """Имя файла без запрещённых символов и не длиннее 120 знаков."""
+    name = re.sub(r'[\\/:*?"<>|]+', "-", title).strip(" .-")
+    if len(name) > 120:
+        name = name[:117].rstrip() + "..."
+    return name or "План-конспект урока"
+
+
 def grade_of(name: str) -> int:
     _, grade = parse_book_name(name)
     return int(grade) if grade.isdigit() else 0
@@ -452,6 +481,15 @@ def _cut_title(text: str) -> str:
     if m:
         out = out[:m.start()]               # обрываем на первом подпункте
     return re.sub(r"[\s.·—–-]+$", "", out).strip()
+
+
+def _squash(text: str) -> str:
+    """Текст без любых пробелов - для сравнения названий.
+
+    В PDF пробелы бывают разные: обычные, узкие (\u202f) и тонкие (\u2009).
+    Название из тела и из содержания отличаются именно ими.
+    """
+    return re.sub(r"\s+", "", text)
 
 
 def _title_key(text: str) -> str:
@@ -829,12 +867,22 @@ def _toc_title(lines: List[str], idx: int, first: str) -> str:
     разорвано переносом ("Ди" + "на" + "мометр" -> "Динамометр").
     """
     frags: List[str] = []
+    # Перенос внутри слова: строка содержания заканчивается дефисом,
+    # продолжение - в следующей строке ("произве-" + "дение" -> "произведение").
+    raw = lines[idx].rstrip() if 0 <= idx < len(lines) else ""
+    hyphen = raw.endswith("-")
+    # Название открыто, если в строке заголовка не было выноски: значит,
+    # следующая строка продолжает его. Если выноска есть - название уже
+    # закончилось, и следующая строка - это новый пункт содержания.
+    title_open = True
     if first.strip():
-        frags.append(_cut_title(first.strip()))
+        f = _cut_title(first.strip())
+        frags.append(f + "-" if hyphen else f)
+        title_open = not bool(_DOT_LEADER.search(raw))
     j = idx + 1
     while j < len(lines) and j < idx + 14:
         s = _norm_ws(lines[j])
-        if not s:
+        if not s or not title_open:
             break
         if s.startswith("§") or _TOC_CHAPTER.match(s) or _FOOTER.match(s):
             break
@@ -844,11 +892,11 @@ def _toc_title(lines: List[str], idx: int, first: str) -> str:
             break                      # начало подпункта содержания
         if _PLAIN_RE.match(s) and _LETTERS3.search(s):
             break                      # начало следующего пункта содержания
-        if len(s) > 70 or s.lower().startswith("рис"):
-            break                      # это уже текст тела, а не название
         if _DOT_LEADER.search(s):
             frags.append(_cut_title(s))  # название закончилось выноской
             break
+        if len(s) > 70 or s.lower().startswith("рис"):
+            break                      # это уже текст тела, а не название
         frags.append(s)
         j += 1
 
@@ -1191,15 +1239,38 @@ def _resolve_chapter(digits: str, known: Set[int]) -> Optional[int]:
 
 
 def _title_case(text: str) -> str:
-    """'ТРИГОНОМЕТРИЯ' -> 'Тригонометрия'. Слова не полностью заглавными не трогаем."""
-    out = []
-    for w in text.split(" "):
+    """Приводит название главы к виду, как в учебнике.
+
+    'КОРЕНЬ n-й СТЕПЕНИ ИЗ ЧИСЛА' -> 'Корень n-й степени из числа',
+    'ОбР. АбОТкА информации' -> 'Обработка информации' (артефакты мелких
+    прописных в вёрстке), 'Пирамида и конус 37' -> 'Пирамида и конус'
+    (номер страницы прилип к названию).
+    """
+    t = _norm_ws(text)
+    t = re.sub(r"[\s.·]*\d{1,4}\s*$", "", t)           # номер страницы в конце
+    t = re.sub(r"^\d{1,2}\s*[.\s]\s*", "", t)           # номер подпункта в начале
+    words: List[str] = []
+    for w in t.split(" "):
         letters = [c for c in w if c.isalpha()]
-        if letters and all(c.isupper() for c in letters):
-            out.append(w[0].upper() + w[1:].lower())
-        else:
-            out.append(w)
-    return " ".join(out)
+        inner_upper = any(c.isupper() for c in w[1:])
+        all_upper = bool(letters) and all(c.isupper() for c in letters) and len(letters) > 1
+        single_upper = len(letters) == 1 and w.isupper()
+        if inner_upper or all_upper or single_upper:
+            w = w.lower()                              # обычный регистр вместо КАПС
+        words.append(w)
+    out: List[str] = []
+    new_sentence = True
+    for w in words:
+        if new_sentence and w:
+            w = w[0].upper() + w[1:]
+        out.append(w)
+        new_sentence = w.endswith(".")
+    t = " ".join(out).strip(" .·")
+    if re.fullmatch(r"(глава|раздел)\s*\d{0,3}", t, re.IGNORECASE) \
+            or re.fullmatch(r"г\s*л\s*а\s*в\s*а\s*\d{0,3}", t, re.IGNORECASE) \
+            or re.fullmatch(r"р\s*а\s*з\s*д\s*е\s*л\s*\d{0,3}", t, re.IGNORECASE):
+        return ""                    # это только номер главы, без названия
+    return t
 
 
 def _chapter_map(lines: List[str], occ: List[List[object]], toc_flag: List[bool],
@@ -1247,12 +1318,14 @@ def _chapter_map(lines: List[str], occ: List[List[object]], toc_flag: List[bool]
         if not title and num and num not in seen and i + 1 < len(lines):
             nxt = _norm_ws(lines[i + 1])
             if nxt and not nxt.startswith("§") and not _PAGE_NUM.match(nxt) \
-                    and _is_title_like(nxt):
+                    and not _FOOTER_COPY.match(nxt) and _is_title_like(nxt):
                 title = nxt.rstrip(" .")
                 if i + 2 < len(lines):
                     nxt2 = _norm_ws(lines[i + 2])
                     if nxt2 and not nxt2.startswith("§") \
-                            and not _PAGE_NUM.match(nxt2) and _is_title_like(nxt2):
+                            and not _PAGE_NUM.match(nxt2) \
+                            and not _FOOTER_COPY.match(nxt2) \
+                            and _is_title_like(nxt2):
                         title = f"{title}. {nxt2.rstrip(' .')}"
         marks.append((i, digits, title))
         if title and num:
@@ -1378,7 +1451,7 @@ def _parse_paragraphs(lines: List[str]) -> List[Dict[str, object]]:
         toc_title = toc_titles.get(int(p["num"]), "")
         if len(toc_title) > 110:
             toc_title = toc_title[:110].rsplit(" ", 1)[0]
-        if body_title and body_title.replace(" ", "") in toc_title.replace(" ", ""):
+        if body_title and _squash(body_title) in _squash(toc_title):
             p["title"] = toc_title
         else:
             p["title"] = body_title if body_title else toc_title
@@ -1916,11 +1989,12 @@ def state_set(chat_id: int, **fields) -> None:
         log.warning(f"Не удалось сохранить состояние: {ex}")
 
 
-def send_doc(chat_id: int, path: str, caption: str):
+def send_doc(chat_id: int, path: str, caption: str, filename: Optional[str] = None):
     try:
         data = Path(path).read_bytes()
+        name = filename or Path(path).name
         tg_post("sendDocument", {"chat_id": chat_id, "caption": caption},
-                {"document": (Path(path).name, data, "application/octet-stream")})
+                {"document": (name, data, "application/octet-stream")})
     except Exception as e:
         log.warning(f"sendDoc error: {e}")
 
@@ -2076,12 +2150,14 @@ def run_plan(chat_id: int, request: str, only_book: Optional[str] = None,
         return
 
     try:
+        # Подпись и имя файла - предмет, класс, тема урока и номер параграфа.
+        title = lesson_title(book_name, para_num)
         path = Path(tempfile.gettempdir()) / f"plan_{datetime.now():%Y%m%d_%H%M%S%f}.docx"
         make_docx(answer, str(path))
-        send_doc(chat_id, str(path), "План-конспект урока")
+        send_doc(chat_id, str(path), title, f"{safe_filename(title)}.docx")
         # Сохраняем текст плана - по нему потом собираем промт для презентации.
-        state_set(chat_id, plan=answer, at=int(datetime.now().timestamp()))
-        edit_message(chat_id, status, "Готово! План-конспект — в документе ниже.",
+        state_set(chat_id, plan=answer, at=int(datetime.now().timestamp()), title=title)
+        edit_message(chat_id, status, f"Готово! {title} — в документе ниже.",
                      reply_markup=PRES_KEYBOARD)
         try:
             path.unlink()
@@ -2090,7 +2166,8 @@ def run_plan(chat_id: int, request: str, only_book: Optional[str] = None,
     except Exception as doc_ex:
         log.warning("DOCX error: " + str(doc_ex))
         send(chat_id, answer)
-        state_set(chat_id, plan=answer, at=int(datetime.now().timestamp()))
+        state_set(chat_id, plan=answer, at=int(datetime.now().timestamp()),
+                  title=lesson_title(book_name, para_num))
         edit_message(chat_id, status, "Готово! Ниже — план текстом.",
                      reply_markup=PRES_KEYBOARD)
 
@@ -2123,9 +2200,13 @@ def make_presentation_prompt(chat_id: int) -> None:
         edit_message(chat_id, status, f"Ошибка: {prompt}")
         return
     try:
+        title = str(rec.get("title") or "").strip()
+        caption = f"Промт для Кими - презентация к уроку"
+        if title:
+            caption = f"Промт для Кими - {title}"
         path = Path(tempfile.gettempdir()) / f"pres_{datetime.now():%Y%m%d_%H%M%S%f}.docx"
         make_docx(prompt, str(path), formulas_as_text=True)
-        send_doc(chat_id, str(path), "Промт для Кими - презентация к уроку")
+        send_doc(chat_id, str(path), caption, f"{safe_filename(caption)}.docx")
         edit_message(chat_id, status, "Промт для презентации готов — файл ниже. "
                                       "Вставьте его в Кими.")
         try:
