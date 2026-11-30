@@ -140,10 +140,16 @@ SYSTEM_PROMPT = r"""
 - Развивающие: ...
 - Воспитывающие: ...
 Тип урока: ... (например: урок усвоения новых знаний и умений)
-Оборудование: ... (одной строкой через запятую: техника, проектор, раздаточный материал, карточки с заданиями)
+Оборудование: ... (одной строкой через запятую: техника, программа, приборы).
+   Перечисляй ТОЛЬКО то, что прямо названо в тексте параграфа (например, «среда
+   программирования Python (VS Code)», «модуль turtle», «компьютер»).
+   Если в тексте про оборудование ничего нет - пропусти эту строку совсем.
+   Выдумывать «проектор», «карточки с заданиями» и прочее нельзя.
 Литература: ... (полное библиографическое описание учебника: автор, название, класс, издательство, год, объём.
    Если автора, года или объёма в тексте параграфа нет - не пиши «[уточнить по учебнику]», а укажи то,
-   что точно известно: название, класс, издательство. Выдумывать нельзя.)
+   что точно известно: название, класс, издательство. Выдумывать нельзя.
+   Номера страниц, рисунков и упражнений указывай только те, что прямо названы в тексте
+   параграфа; если их там нет - не пиши их вовсе.)
 Структура урока:
 1. Организационный момент (2 мин).
 2. Актуализация знаний (5 мин).
@@ -214,6 +220,7 @@ SYSTEM_PROMPT = r"""
   зачитывают.
 - Не пиши служебные надписи вроде «Начало», «Содержание», «Страница N из 80», «Назад», «На весь экран»,
   «Закрыть» - это мусор из электронного учебника, в конспект его тащить не надо.
+- Пиши по-русски: не смешивай кириллицу и латиницу в одном слове (никаких «програмmирования»).
 
 ИСТОЧНИК ФАКТОВ - ГЛАВНОЕ ПРАВИЛО.
 Текст параграфа, который дан в запросе, - единственный источник содержания урока.
@@ -229,12 +236,15 @@ SYSTEM_PROMPT = r"""
   «Проверь себя») переноси в конспект с их названиями - по ним учитель видит структуру
   параграфа и понимает, что брать в класс.
 - Если в тексте нет того, что нужно для шапки или этапа (оборудование, литература,
-  номер упражнения, иллюстрация), пиши честно «[в учебнике не указано]».
+  номер упражнения, иллюстрация) - НЕ пиши заглушек вида «[в учебнике не указано]»,
+  «[уточнить по учебнику]», «не указано в учебнике». Либо напиши то, что точно известно
+  из текста параграфа, либо вообще не пиши эту строку - пустая шапка лучше заглушки.
   НИКОГДА не выдумывай номер параграфа, страницы, рисунка, упражнения, формулу или факт.
 - Не добавляй в конспент тем, которых нет в параграфе: «дополнительно», «из опыта»,
   «для повторения», «из предыдущего параграфа», «как мы уже знали».
 - Перед тем как закончить, мысленно проверь каждый факт конспекта: он есть в тексте
-  параграфа? Если нет - убери его или замени на «[в учебнике не указано]».
+  параграфа? Если нет - убери его или эту строку целиком. Заглушек в конспекте быть
+  не должно ни одной.
 
 Правила:
 - Все формулы, величины и обозначения записывай в LaTeX внутри $...$:
@@ -247,7 +257,7 @@ SYSTEM_PROMPT = r"""
 - Класс, предмет, учебник и номер параграфа всегда указаны в запросе (строка "Данные об уроке"). Бери их оттуда точно и подставляй в шапку плана. НИКОГДА не пиши вместо класса или параграфа «[уточнить по учебнику]» - эти данные уже есть.
 - К абсолютно любой sгенерированной задаче, проблемному вопросу или практическому заданию на любом этапе урока ТЫ ОБЯЗАН предоставить ПОЛНОЕ ХОД РЕШЕНИЯ с формулами, промежуточными расчетами и финальным ответом. Не ограничивайся только кратким ответом.
 - Если в запросе приведён текст параграфа учебника, строй план строго на нём: используй его определения, примеры, опыты, контрольные вопросы и упражнения.
-- Не выдумывай номера страниц, рисунков, контрольных вопросов и упражнений учебника. Если нужных данных нет, pиши «[уточнить по учебнику]».
+- Не выдумывай номера страниц, рисунков, контрольных вопросов и упражнений учебника. Если нужных данных нет - не пиши эту строку вовсе, вместо заглушки «[уточнить по учебнику]».
 - Актуализация знаний только по уже изученному материалу, не по темам, которые идут позже.- Если ответ на задачу зависит от рисунка, добавь пометку «сверьте с рисунком в вашем экземпляре учебника».
 - Физические факты должны быть точными. Если не уверен, пометь это для учителя.
 - Не используй данные об учениках.
@@ -440,6 +450,9 @@ _PREP_END = re.compile(
     re.IGNORECASE)
 _LETTERS3 = re.compile(r"[A-Za-zА-Яа-яЁё]{3,}")
 _DOT_LEADER = re.compile(r"(?:\.\s*){3,}")   # выноски в содержании: ". . ." или "...."
+# Настоящая выноска содержания: либо длинный ряд точек, либо точки через
+# пробел. Многоточия в тексте учебника ("... .") сюда не попадают.
+_DOT_LEADER_STRONG = re.compile(r"(?:\.\s){3,}|\.{4,}")
 # Подпункт содержания: "1.1.", "17.2." - в названии параграфа его быть не должно.
 _SUBSEC_INLINE = re.compile(r"(?<![\d])\s*\d{1,2}\s*\.\s*\d{1,2}\s*\.?")
 _SUBSEC_LINE = re.compile(r"^\d{1,2}\s*\.\s*\d{1,2}\s*\.?\s")
@@ -480,6 +493,8 @@ def _cut_title(text: str) -> str:
     m = _SUBSEC_INLINE.search(out)
     if m:
         out = out[:m.start()]               # обрываем на первом подпункте
+    out = re.sub(r"[\s.·]{2,}\s*\d{1,4}\s*$", "", out)    # номер страницы после выноски
+    out = re.sub(r"\s\d{2,4}$", "", out)                 # номер страницы, прилипший к названию
     return re.sub(r"[\s.·—–-]+$", "", out).strip()
 
 
@@ -515,7 +530,6 @@ def _book_vocab(lines: List[str]) -> Tuple[Dict[str, int], Dict[Tuple[str, str],
     """
     counts: Dict[str, int] = {}
     pairs: Dict[Tuple[str, str], int] = {}
-    after: Dict[str, List[str]] = {}
     for line in lines:
         ws = _WORD_RE.findall(line.lower())
         for w in ws:
@@ -523,13 +537,17 @@ def _book_vocab(lines: List[str]) -> Tuple[Dict[str, int], Dict[Tuple[str, str],
         for a, b in zip(ws, ws[1:]):
             key = (a, b)
             pairs[key] = pairs.get(key, 0) + 1
-        for i, w in enumerate(ws[:-1]):
-            after.setdefault(w, []).append(ws[i + 1])
+    # Осколок - слово, которое в книге всегда идёт перед продолжением
+    # ("построе" + "ние" -> "построение"): склеивать в такое нельзя.
+    # Считаем по парам слов - их заметно меньше, чем самих слов.
     frag: set = set()
-    for w, nxts in after.items():
-        total = counts.get(w, 0)
-        glued = sum(1 for t in nxts if w + t in counts)
-        if total and glued * 2 > total:
+    glued: Dict[str, int] = {}
+    for (a, b), n in pairs.items():
+        if a + b in counts:
+            glued[a] = glued.get(a, 0) + n
+    for w, total in counts.items():
+        g = glued.get(w, 0)
+        if total and g * 2 > total:
             frag.add(w)
     return counts, pairs, frag
 
@@ -694,6 +712,7 @@ def _split_glued(text: str, counts: Dict[str, int]) -> str:
 def _clean_title(text: str) -> str:
     text = _cut_title(text)
     text = re.sub(r"[\s.·]{2,}\s*\d{1,4}\s*$", "", text)
+    text = re.sub(r"^\s*\*+\s*", "", text)          # маркер сноски после номера
     return _norm_ws(text).strip(" .·")
 
 
@@ -736,6 +755,8 @@ def _scan_headings(lines: List[str]) -> List[List[object]]:
                         title = after                      # колонтитул: страница перед §
                     elif _BAD_TITLE.search(before) or _PREP_END.search(before):
                         keep = False                        # перекрёстная ссылка
+                    elif after and after[0].islower():
+                        keep = False                        # § в середине фразы - ссылка
                     elif not _LETTERS3.search(before) or len(before.split()) > _MAX_HEADING_WORDS:
                         keep = False                        # это не заголовок
                     else:
@@ -774,7 +795,8 @@ def _dot_leader_regions(lines: List[str], gap: int = 40, min_lines: int = 3) -> 
     """Границы блока содержания по точечным выноскам '.... 85'."""
     # Регулярка сама терпит любые пробелы, поэтому нормализовать строки не нужно.
     # Дешёвая проверка ".." отсекает больше 90% строк до регулярки.
-    hits = [i for i, l in enumerate(lines) if ".." in l and _DOT_LEADER.search(l)]
+    hits = [i for i, l in enumerate(lines)
+            if l.count(".") >= 3 and _DOT_LEADER_STRONG.search(l)]
     regions: List[Tuple[int, int]] = []
     if not hits:
         return regions
@@ -829,8 +851,9 @@ def _join_fragments(frags: List[str]) -> str:
             continue
         if pending_hyphen or out.endswith("-"):
             out = out.rstrip("-") + frag  # слово разорвано переносом
-        elif (len(last_frag) <= 3 and last_frag.isalpha()
-              and last_frag.lower() not in _SHORT_WORDS
+        elif (re.search(r"[A-Za-zА-Яа-яЁё]+$", out)
+              and len(re.search(r"[A-Za-zА-Яа-яЁё]+$", out).group(0)) <= 3
+              and re.search(r"[A-Za-zА-Яа-яЁё]+$", out).group(0).lower() not in _SHORT_WORDS
               and frag[:1].isalpha() and frag[:1].islower()
               and frag.split(" ")[0].lower() not in _SHORT_WORDS):
             out = out + frag               # кусок слова: "Ди" + "на" -> "Дина"
@@ -879,6 +902,13 @@ def _toc_title(lines: List[str], idx: int, first: str) -> str:
         f = _cut_title(first.strip())
         frags.append(f + "-" if hyphen else f)
         title_open = not bool(_DOT_LEADER.search(raw))
+    else:
+        # Номер параграфа стоит на своей строке, а название может быть
+        # на этой же строке после него: "Стр" в "16" + ".\tСтр".
+        own = _cut_title(_norm_ws(raw))
+        if own and not own.isdigit() and not own.startswith("§"):
+            frags.append(own)
+            title_open = not bool(_DOT_LEADER.search(raw))
     j = idx + 1
     while j < len(lines) and j < idx + 14:
         s = _norm_ws(lines[j])
@@ -897,6 +927,8 @@ def _toc_title(lines: List[str], idx: int, first: str) -> str:
             break
         if len(s) > 70 or s.lower().startswith("рис"):
             break                      # это уже текст тела, а не название
+        if len(s.split()) >= 8 or (len(s) > 40 and s.endswith(".")):
+            break                      # предложение - название давно закончилось
         frags.append(s)
         j += 1
 
@@ -905,6 +937,21 @@ def _toc_title(lines: List[str], idx: int, first: str) -> str:
     out = re.sub(r"[\s.·]*\d{1,4}\s*$", "", out)     # номер страницы
     out = re.sub(r"[\s.·.]+$", "", out)                 # хвостовые точки
     return _fix_split_word(re.sub(r"\s{2,}", " ", out).strip(" .·"))
+
+
+def _looks_like_toc(occ: List[List[object]], k: int, j: int) -> bool:
+    """Похож ли отрезок заголовков на содержание.
+
+    В содержании номера параграфов идут строго по возрастанию: каждый
+    параграф назван один раз. В теле книги рядом стоят бегущие заголовки
+    одного и того же параграфа - такой отрезок содержанием не является.
+    """
+    nums: List[int] = []
+    for t in range(k, j + 1):
+        nums.append(int(occ[t][0]))
+    if len(nums) < 2:
+        return False
+    return all(b > a for a, b in zip(nums, nums[1:]))
 
 
 def _toc_regions(lines: List[str], occ: List[List[object]]) -> Tuple[List[bool], List[Tuple[int, int]]]:
@@ -917,7 +964,7 @@ def _toc_regions(lines: List[str], occ: List[List[object]]) -> Tuple[List[bool],
         j = k
         while j + 1 < len(occ) and gaps[j] < _TOC_GAP:
             j += 1
-        if j - k + 1 >= _MIN_TOC_RUN:
+        if j - k + 1 >= _MIN_TOC_RUN and _looks_like_toc(occ, k, j):
             for t in range(k, j + 1):
                 toc_flag[t] = True
             regions.append((int(occ[k][1]), int(occ[j][1])))
@@ -1343,28 +1390,130 @@ def _chapter_map(lines: List[str], occ: List[List[object]], toc_flag: List[bool]
     # 2. идём по книге и запоминаем текущую главу
     out: Dict[int, str] = {}
     cur = 0
-    mi = 0
-    for i in range(len(lines)):
-        while mi < len(marks) and marks[mi][0] == i:
-            digits = marks[mi][1]
-            num = None
-            if digits.upper() in _ROMAN_NUM:
-                num = _ROMAN_NUM[digits.upper()]
-            elif digits.isdigit():
-                num = _resolve_chapter(digits, known)
-                if num is None and int(digits) in known:
-                    num = int(digits)
-            if num:
-                cur = num
-            mi += 1
-        pnum = toc_starts.get(i)
-        if pnum is None:
-            pnum = para_starts.get(i)
-        if pnum is not None and cur:
+    # события: заголовки глав и начала параграфов - идём только по ним
+    events: List[Tuple[int, int, int]] = []     # (позиция, номер параграфа, 0/1 - глава)
+    for idx, digits, _t in marks:
+        num = None
+        if digits.upper() in _ROMAN_NUM:
+            num = _ROMAN_NUM[digits.upper()]
+        elif digits.isdigit():
+            num = _resolve_chapter(digits, known)
+            if num is None and int(digits) in known:
+                num = int(digits)
+        events.append((idx, num or 0, 1))
+    for idx, pnum in toc_starts.items():
+        events.append((idx, pnum, 0))
+    for idx, pnum in para_starts.items():
+        events.append((idx, pnum, 0))
+    events.sort()
+    for idx, pnum, is_chapter in events:
+        if is_chapter:
+            if pnum:
+                cur = pnum
+            continue
+        if cur and pnum not in out:
             title = titles.get(cur, "")
-            if title and pnum not in out:
+            if title:
                 out[pnum] = title
     return out
+
+_PLACEHOLDER_RE = re.compile(
+    r"\s*\[(?:в\s+учебнике\s+не\s+указано|уточнить\s+по\s+учебнику|не\s+указано"
+    r"|уточнить|в\s+учебнике\s+не\s+указано\s*)\]", re.IGNORECASE)
+
+
+def _strip_placeholders(text: str) -> str:
+    """Убирает заглушки вида «[в учебнике не указано]» из текста плана.
+
+    В готовом конспекте заглушек быть не должно: либо строка заполнена данными
+    из учебника, либо её нет вовсе.
+    """
+    if not text:
+        return text
+    out = _PLACEHOLDER_RE.sub("", text)
+    # свободный текст «... в учебнике не указано» - тоже заглушка
+    out = re.sub(r"[^,;:\n]{0,60}\bне\s+указано\b[^,;:\n]*[.,;]?", "", out)
+    # осталась только метка строки («Оборудование: .») - такую строку убираем
+    out = re.sub(r"(?m)^[^\n:]{0,40}:\s*\.?\s*$", "", out)
+    # и подчищаем двоеточие в конце строки
+    out = re.sub(r"(?m):\s*\.?\s*$", "", out)
+    return out
+
+
+def _has_repeat(t: str) -> bool:
+    """Повтор слова через одно - признак того, что в название свалился текст."""
+    words = [w.strip(".,;:()").lower() for w in t.split()]
+    for i in range(len(words) - 2):
+        if words[i] == words[i + 2] and len(words[i]) > 3:
+            return True
+    return False
+
+
+def _title_quality(t: str) -> int:
+    """Оценка названия параграфа: чем больше, тем больше похоже на название.
+
+    Нужна, чтобы выбрать между названием из тела и названием из содержания:
+    в теле заголовок бывает обрезан, в содержании - разорван на куски.
+    """
+    if not t:
+        return -100
+    q = 0
+    if t[0].isupper():
+        q += 3
+    if len(t) <= 80:
+        q += 2
+    if not re.search(r"\s\d{1,4}\s*$", t):
+        q += 2
+    if not re.search(r"[\s.·]{2,}", t):
+        q += 2
+    if not t.lstrip().startswith((".", ",")):
+        q += 2
+    if len(t.split()) >= 2:
+        q += 1
+    if _has_repeat(t):
+        q -= 5
+    return q
+
+
+def _choose_title(body_title: str, toc_title: str) -> str:
+    """Выбирает название параграфа из двух источников.
+
+    Если одно - обрезанный вариант другого, берём полное. Если это разные
+    названия, берём то, которое больше похоже на название (см. _title_quality).
+    """
+    body_title = (body_title or "").strip()
+    toc_title = (toc_title or "").strip()
+    if not body_title:
+        return toc_title
+    if not toc_title:
+        return body_title
+    kb, kt = _title_key(body_title), _title_key(toc_title)
+    if kb and kt:
+        # Одно название - обрезанный вариант другого: берём полное.
+        # Но если в длинном названии повторяется слово - это свалившийся
+        # в название кусок текста, такой не берём.
+        if kb in kt and not _has_repeat(toc_title):
+            return toc_title
+        if kt in kb and not _has_repeat(body_title):
+            return body_title
+    if _title_quality(toc_title) > _title_quality(body_title):
+        return toc_title
+    return body_title
+
+
+def _better_title(new: str, old: str) -> bool:
+    """Самое полное название из всех вхождений параграфа.
+
+    В теле книги заголовок иногда обрезан ("§ 3. струк"), а полное название
+    есть в бегущем колонтитуле страницы. Берём самое длинное, а при равной
+    длине - то, что с заглавной буквы.
+    """
+    if not new or not old:
+        return False
+    if len(new) != len(old):
+        return len(new) > len(old)
+    return new[:1].isupper() and not old[:1].isupper()
+
 
 def _parse_paragraphs(lines: List[str]) -> List[Dict[str, object]]:
     """Список параграфов книги с их границами в тексте."""
@@ -1377,10 +1526,12 @@ def _parse_paragraphs(lines: List[str]) -> List[Dict[str, object]]:
         return any(a <= idx <= b for a, b in regions)
 
     paras: Dict[int, Dict[str, object]] = {}
+    by_num: Dict[int, List[Tuple[int, str]]] = {}
     for t, o in enumerate(occ):
         if toc_flag[t]:
             continue
         num, idx, title = int(o[0]), int(o[1]), str(o[2])
+        by_num.setdefault(num, []).append((idx, title))
         if num not in paras:
             paras[num] = {"num": num, "start": idx, "title": title}
 
@@ -1446,13 +1597,23 @@ def _parse_paragraphs(lines: List[str]) -> List[Dict[str, object]]:
     counts, pairs, frag = _book_vocab(lines)
     # Название параграфа: из тела оно точнее, из содержания - полнее.
     # Если название из тела - лишь часть названия из содержания, берём полное.
-    for p in starts:
+    for i, p in enumerate(starts):
+        # Заголовок в теле бывает обрезан ("§ 3. струк"), а полное название
+        # стоит в бегущем колонтитуле страницы - ищем его ВНУТРИ параграфа.
+        # За пределами параграфа искать нельзя: в некоторых книгах нумерация
+        # параграфов в каждой главе начинается заново.
+        end = int(starts[i + 1]["start"]) if i + 1 < len(starts) else len(lines)
+        best = str(p.get("title") or "")
+        for idx, cand in by_num.get(int(p["num"]), []):
+            if int(p["start"]) <= idx < end and _better_title(cand, best):
+                best = cand
+        p["title"] = best
         body_title = _fix_split_word(str(p.get("title") or "").strip())
         toc_title = toc_titles.get(int(p["num"]), "")
-        if len(toc_title) > 110:
-            toc_title = toc_title[:110].rsplit(" ", 1)[0]
-        if body_title and _squash(body_title) in _squash(toc_title):
-            p["title"] = toc_title
+        if len(toc_title) > 140:
+            toc_title = toc_title[:140].rsplit(" ", 1)[0]
+        if body_title and toc_title:
+            p["title"] = _choose_title(body_title, toc_title)
         else:
             p["title"] = body_title if body_title else toc_title
         # Слова, разорванные пробелом в PDF, склеиваем по словарю книги.
@@ -2148,6 +2309,8 @@ def run_plan(chat_id: int, request: str, only_book: Optional[str] = None,
         log.warning(f"План не сгенерирован: {answer}")
         edit_message(chat_id, status, f"Ошибка: {answer}")
         return
+    # Заглушек в конспекте быть не должно.
+    answer = _strip_placeholders(answer)
 
     try:
         # Подпись и имя файла - предмет, класс, тема урока и номер параграфа.
@@ -2193,7 +2356,7 @@ def make_presentation_prompt(chat_id: int) -> None:
 
     status = send(chat_id, "Готовлю промт для презентации...")
     request = ("Составь промт для ИИ Кими, чтобы он сделал презентацию к этому уроку.\n\n"
-               "План-конспект урока:\n" + plan)
+               "План-конспект урока:\n" + _strip_placeholders(plan))
     prompt = ask_model(request, system=PRES_PROMPT)
     if prompt.startswith("Ошибка модели"):
         log.warning(f"Промт для презентации не получен: {prompt}")
