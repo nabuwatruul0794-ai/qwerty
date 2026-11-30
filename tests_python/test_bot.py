@@ -203,6 +203,28 @@ def test_paragraph_does_not_contain_next_paragraph_heading():
                 f"{name} §{p['num']}: в тексте есть заголовок § {nxt}"
 
 
+def test_paragraph_has_no_next_chapter_start():
+    """В тексте параграфа не должно быть начала новой главы."""
+    for name, paras in PARAS.items():
+        for p in paras:
+            text = str(p.get("text") or "")
+            assert "В этой главе вы узнаете" not in text, \
+                f"{name} §{p['num']}: в тексте обзор новой главы"
+
+
+def test_paragraph_has_no_examples_of_next_paragraph():
+    """Примеры следующего параграфа («Пример 9.1») - тоже не наш текст."""
+    for name, paras in PARAS.items():
+        for i, p in enumerate(paras):
+            if i + 1 >= len(paras):
+                continue
+            nxt = int(paras[i + 1]["num"])
+            text = str(p.get("text") or "")
+            pat = re.compile(r"(?m)^\s*Пример\w*\s*%d\s*[.\s]" % nxt)
+            assert not pat.search(text), \
+                f"{name} §{p['num']}: в тексте примеры § {nxt}"
+
+
 def test_chapters_are_sensible():
     """У большинства параграфов должна быть глава, и она не подвал."""
     total = 0

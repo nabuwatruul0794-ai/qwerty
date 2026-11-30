@@ -1059,6 +1059,46 @@ def _is_known_title(text: str, exact: Set[str], prefixes: Set[str]) -> bool:
     return _is_known_title_key(_letters_key(text), exact, prefixes)
 
 
+def _chapter_opening_at(norms: List[str], i: int) -> bool:
+    """Начало новой главы: заголовок главы или её обзор «В этой главе вы узнаете».
+
+    Такой блок стоит в конце предыдущего параграфа, а принадлежит следующей
+    главе - в конспект попадать ему нельзя.
+    """
+    t = norms[i]
+    if not t:
+        return False
+    if t.startswith("В этой главе"):
+        return True
+    if not (t[0] in "ГгРр" and _CHAPTER_COMPACT.match(_compact(t))):
+        return False
+    for j in range(i + 1, min(len(norms), i + 4)):
+        if norms[j].startswith("В этой главе"):
+            return True
+        if norms[j]:
+            return False
+    return False
+
+
+def _is_running_head(text: str, exact: Set[str], prefixes: Set[str]) -> bool:
+    """Похоже ли строка на бегущий заголовок страницы.
+
+    Бегущий заголовок бывает трёх видов: название главы, название параграфа
+    или набранный капителью. Он стоит в верхней части страницы - сразу за
+    номером страницы (иногда номер приклеен: «101Глава III. ...»).
+    """
+    if not text:
+        return False
+    stripped = re.sub(r"^\d{1,3}\s*", "", text)
+    if not stripped:
+        return False
+    if stripped[0] in "ГгРр" and _CHAPTER_COMPACT.match(_compact(stripped)):
+        return True
+    if _is_caps_head(stripped):
+        return True
+    return _is_known_title_key(_letters_key(stripped), exact, prefixes)
+
+
 def _is_known_title_key(key: str, exact: Set[str], prefixes: Set[str]) -> bool:
     """То же, но по готовому ключу (без пробелов и знаков)."""
     if len(key) < 4:
@@ -1073,7 +1113,8 @@ def _is_known_title_key(key: str, exact: Set[str], prefixes: Set[str]) -> bool:
 
 
 def _clean_furniture(chunk: List[str], norms: List[str], exact: Set[str], prefixes: Set[str],
-                     freq: Dict[str, int], next_title: str = "") -> List[str]:
+                     freq: Dict[str, int], next_title: str = "",
+                     next_num: Optional[int] = None) -> List[str]:
     """Убирает колонтитулы из текста параграфа.
 
     Подвал, номер страницы и бегущий заголовок - не содержание параграфа.
@@ -1092,9 +1133,19 @@ def _clean_furniture(chunk: List[str], norms: List[str], exact: Set[str], prefix
             drop[i] = True
             footers.append(i)
 
-    # 2. зона разрыва страницы: всё, что стоит рядом с подвалом
+    # 2. якоря разрыва страницы: подвал и номер страницы перед бегущим
+    #    заголовком (на чётных страницах подвала нет, стоит только номер).
+    anchors: List[int] = list(footers)
+    for i, t in enumerate(norms):
+        if not _PAGE_NUM.match(t) or drop[i]:
+            continue
+        if i + 1 < n and _is_running_head(norms[i + 1], exact, prefixes):
+            anchors.append(i)
+            drop[i] = True
+
+    # 3. зона разрыва страницы: всё, что стоит рядом с якорем
     zone = [False] * n
-    for a in footers:
+    for a in anchors:
         for j in range(max(0, a - _FURNITURE_ZONE), min(n, a + _FURNITURE_ZONE + 1)):
             zone[j] = True
 
@@ -1150,6 +1201,28 @@ def _clean_furniture(chunk: List[str], norms: List[str], exact: Set[str], prefix
                 drop[i] = True
                 continue
             break
+
+    # 6.1. Бегущий заголовок с приклеенным номером страницы ("101Глава III. ...")
+    #      может стоять далеко от подвала - убираем по всему тексту.
+    for i in range(n):
+        t = norms[i]
+        if drop[i] or not t:
+            continue
+        if _PAGE_GLUE.match(t) and _is_running_head(t, exact, prefixes):
+            drop[i] = True
+
+    # 6.2. В конце параграфа может начинаться новая глава (её титул и обзор).
+    #      Это уже не наш текст - отрезаем.
+    for i in range(1, n):
+        if not drop[i] and _chapter_opening_at(norms, i):
+            return [chunk[j] for j in range(i) if not drop[j]]
+
+    # 6.3. Примеры следующего параграфа ("Пример 9.1. ...") - тоже не наш текст.
+    if next_num:
+        ex_re = re.compile(r"^\s*Пример\w*\s*%d\s*[.\s]" % next_num)
+        for i in range(1, n):
+            if not drop[i] and ex_re.match(norms[i]):
+                return [chunk[j] for j in range(i) if not drop[j]]
 
     # 7. номер страницы в самом конце параграфа - перед заголовком следующего
     for i in range(n - 1, max(n - 3, -1), -1):
@@ -1652,9 +1725,10 @@ def _parse_paragraphs(lines: List[str]) -> List[Dict[str, object]]:
         # бегущий заголовок. Иначе в конце параграфа модель видит название
         # СЛЕДУЮЩЕГО параграфа и строит часть урока по нему.
         next_title = str(starts[i + 1].get("title") or "") if i + 1 < len(starts) else ""
+        next_num = int(starts[i + 1]["num"]) if i + 1 < len(starts) else None
         p["text"] = "\n".join(_clean_furniture(
             chunk, norms_all[int(p["start"]):end], exact_titles, title_prefixes,
-            freq, next_title))
+            freq, next_title, next_num))
     return starts
 
 
