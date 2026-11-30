@@ -1325,7 +1325,10 @@ def _chapter_parts(t: str) -> Tuple[str, str]:
     """'Глава 3. Основы статики' -> ('3', 'Основы статики').
 
     'Глава 118' -> ('118', ''): это номер главы и страницы, названия нет.
+    Номер страницы перед заголовком главы ('74 Г лава 2. Компьютер...')
+    отбрасывается.
     """
+    t = re.sub(r"^\d{1,3}\s*", "", t)
     m = _CHAPTER_HEAD_RE.match(t)
     if not m:
         return ("", "")
@@ -1411,11 +1414,18 @@ def _chapter_map(lines: List[str], occ: List[List[object]], toc_flag: List[bool]
     seen: Set[int] = set()
     for i, raw in enumerate(lines):
         t = norms_all[i]
+        # Заголовок главы бывает разорван: "Г" + "л а в а 1".
+        if t and _compact(t) == "г" and i + 1 < len(lines):
+            merged = t + norms_all[i + 1]
+            if _CHAPTER_HEAD_RE.match(re.sub(r"^\d{1,3}\s*", "", merged)):
+                t = merged
         # быстрый отсев: заголовок главы начинается с «Глава»/«Раздел»
-        if "лава" not in t[:8].lower() and "аздел" not in t[:8].lower() \
-                and "л а в" not in t[:8].lower() and "з д е" not in t[:8].lower():
+        # (номер страницы перед ним может стоять: «22 Г лава 1. ...»)
+        head = t[:12].lower()
+        if "лава" not in head and "аздел" not in head \
+                and "л а в" not in head and "з д е" not in head:
             continue
-        if not _CHAPTER_HEAD_RE.match(t):
+        if not _CHAPTER_HEAD_RE.match(re.sub(r"^\d{1,3}\s*", "", t)):
             continue
         digits, title = _chapter_parts(t)
         if not digits and not title and i + 1 < len(lines):
@@ -1454,16 +1464,19 @@ def _chapter_map(lines: List[str], occ: List[List[object]], toc_flag: List[bool]
                 continue
             title = _title_case(title)
             old = titles.get(num)
-            if old is None or (old.isupper() and not title.isupper()):
+            # Название из тела книги обычно полнее, чем из содержания
+            # («Алгоритмы обработки массивов» против «Алгоритмы»).
+            if old is None or len(title) > len(old) \
+                    or (old.isupper() and not title.isupper()):
                 titles[num] = title
         if num:
             seen.add(num)
     known = set(titles)
 
-    # 2. идём по книге и запоминаем текущую главу
-    out: Dict[int, str] = {}
-    cur = 0
-    # события: заголовки глав и начала параграфов - идём только по ним
+    # 2. Идём по книге и запоминаем текущую главу.
+    #    Бегущий заголовок главы стоит на каждой странице сразу ПОСЛЕ
+    #    заголовка параграфа, поэтому у параграфа берём и такую главу -
+    #    ближайшую справа в пределах трёх строк.
     events: List[Tuple[int, int, int]] = []     # (позиция, номер параграфа, 0/1 - глава)
     for idx, digits, _t in marks:
         num = None
@@ -1479,15 +1492,36 @@ def _chapter_map(lines: List[str], occ: List[List[object]], toc_flag: List[bool]
     for idx, pnum in para_starts.items():
         events.append((idx, pnum, 0))
     events.sort()
-    for idx, pnum, is_chapter in events:
-        if is_chapter:
-            if pnum:
-                cur = pnum
-            continue
-        if cur and pnum not in out:
+    out: Dict[int, str] = {}
+    chapter_at = [(i, n) for i, n, k in events if k]
+
+    def walk(starts: Dict[int, int]) -> Dict[int, str]:
+        """Глава для каждого параграфа по ходу книги."""
+        got: Dict[int, str] = {}
+        cur = 0
+        for idx, pnum, is_chapter in events:
+            if is_chapter:
+                if pnum:
+                    cur = pnum
+                continue
+            if pnum in got:
+                continue
+            # Заголовок главы может стоять сразу после заголовка параграфа:
+            # такая глава принадлежит именно этому параграфу.
+            for cidx, cnum in chapter_at:
+                if idx <= cidx <= idx + 3 and cnum:
+                    cur = cnum
+                    break
             title = titles.get(cur, "")
             if title:
-                out[pnum] = title
+                got[pnum] = title
+        return got
+
+    # По телу книги - надёжнее, чем по содержанию: в содержании названия глав
+    # бывают обрезаны, а в теле стоят полные.
+    out = walk(para_starts)
+    for pnum, title in walk(toc_starts).items():
+        out.setdefault(pnum, title)
     return out
 
 _PLACEHOLDER_RE = re.compile(
