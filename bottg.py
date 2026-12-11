@@ -85,7 +85,7 @@ def get_env(key: str, default: Optional[str] = None) -> str:
 TOKEN = get_env("TELEGRAM_BOT_TOKEN")
 OWNER_ID = int(get_env("OWNER_ID"))
 ZEN_KEY = get_env("OPENCODE_API_KEY")
-MODEL = get_env("OPENCODE_MODEL", "claude-sonnet-5-5")
+MODEL = get_env("OPENCODE_MODEL", "claude-opus-5-5")
 PUBLIC_URL = get_env("PUBLIC_URL", "").rstrip("/")
 
 ALLOWED_USERS = {OWNER_ID, 1329641372, 1079330932, 1079918562, 5206288199,
