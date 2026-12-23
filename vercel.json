@@ -1,0 +1,21 @@
+{
+  "builds": [
+    {
+      "src": "bottg.py",
+      "use": "@vercel/python"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "/bottg.py"
+    }
+  ],
+  "functions": {
+    "bottg.py": {
+      "maxInstances": 1,
+      "memory": 1024,
+      "timeout": 300
+    }
+  }
+}

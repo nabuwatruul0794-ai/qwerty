@@ -1,0 +1,8 @@
+# В деплой не идут исходные PDF-книги (476 МБ) - на сервере нужны только
+# готовые текстовые индексы books_index/ и код.
+books/
+node_modules/
+assets/
+preview/
+slides/
+*.log
